@@ -1,0 +1,5 @@
+{
+  "STATUS": [{"STATUS": "S", "When": 1700000000, "Code": 22, "Msg": "CGMiner versions", "Description": "cgminer 4.11.1"}],
+  "VERSION": [{"CGMiner": "4.11.1", "API": "3.7"}],
+  "id": 1
+}
