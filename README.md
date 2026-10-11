@@ -5,8 +5,67 @@ A simplified and standardized interface for Bitcoin ASICs. GoASIC is inspired by
 ## Status
 
 The `rpc` package provides a JSON-over-TCP client for CGMiner-compatible APIs.
-The normalized models, miner backends, and discovery packages are still stubs.
-No external dependencies are required.
+The `miner` package adds read-only CGMiner monitoring with normalized firmware
+identity, summary counters, and pool data. `factory.Detect` probes an individual
+endpoint. Configuration, hardware catalogs, and subnet scanning remain to be
+implemented. No external dependencies are required.
+
+## Read normalized monitoring data
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/mohrezfadaei/goasic/factory"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	backend, err := factory.Detect(ctx, "192.0.2.10:4028")
+	if err != nil {
+		log.Fatal(err)
+	}
+	summary, err := backend.Summary(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if summary.AverageHashrateHPS != nil {
+		fmt.Printf("Average hashrate: %.2f TH/s\n", *summary.AverageHashrateHPS/1e12)
+	}
+	pools, err := backend.Pools(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, pool := range pools {
+		fmt.Printf("Pool %d: %s (%s)\n", pool.ID, pool.URL, pool.Status)
+	}
+}
+```
+
+`miner.Miner` exposes `Address`, `Identify`, `Summary`, and `Pools`. Each query
+fetches fresh data. Summary hashrates use hashes per second; optional numeric
+fields are pointers so an absent metric remains distinct from a reported zero.
+Share counters retain integer precision. Pool order and IDs follow the firmware,
+including gaps in IDs.
+
+Detection currently requires a `VERSION` reply with nonempty `CGMiner` and `API`
+fields. It identifies firmware, not the ASIC's model or manufacturer. BMMiner,
+BTMiner, and other vendor-specific payloads are not yet normalized. Malformed
+monitoring data returns `miner.ErrInvalidResponse`; unknown firmware returns
+`miner.ErrUnsupportedFirmware`. RPC and context errors remain accessible through
+`errors.As` and `errors.Is`.
+
+For custom request limits, construct a backend directly with
+`miner.NewCGMiner(rpc.Client{Address: "192.0.2.10:4028", Timeout: 2*time.Second})`.
+The backend copies the configuration and supports concurrent queries. For raw
+sections and firmware-specific fields, use the RPC client below.
 
 ## Query a miner
 
