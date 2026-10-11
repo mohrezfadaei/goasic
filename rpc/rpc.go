@@ -1,0 +1,178 @@
+// Package rpc implements the JSON-over-TCP transport used by
+// CGMiner/BMMiner/BTMiner-family firmware, porting pyasic's pyasic/rpc.
+package rpc
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"time"
+)
+
+const (
+	// DefaultPort is the standard CGMiner API port.
+	DefaultPort = 4028
+	// DefaultTimeout bounds a complete request, including connection setup.
+	DefaultTimeout = 5 * time.Second
+	// DefaultMaxResponseBytes bounds memory used by a response.
+	DefaultMaxResponseBytes = 4 << 20
+)
+
+// ErrResponseTooLarge indicates that a response exceeded the configured limit.
+var ErrResponseTooLarge = errors.New("rpc: response too large")
+
+// Request is a CGMiner JSON command. Parameter is omitted when empty.
+type Request struct {
+	Command   string `json:"command"`
+	Parameter string `json:"parameter,omitempty"`
+}
+
+// Status describes the miner's result for a command.
+type Status struct {
+	Status      string `json:"STATUS"`
+	When        int64  `json:"When"`
+	Code        int    `json:"Code"`
+	Message     string `json:"Msg"`
+	Description string `json:"Description"`
+}
+
+// APIError represents an error or fatal status returned by the miner.
+type APIError struct {
+	Status Status
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("rpc: miner status %s (code %d): %s", e.Status.Status, e.Status.Code, e.Status.Message)
+}
+
+// Response preserves vendor-specific sections without changing JSON numbers.
+type Response map[string]json.RawMessage
+
+// Decode unmarshals a named response section into target.
+func (r Response) Decode(section string, target any) error {
+	raw, ok := r[section]
+	if !ok {
+		return fmt.Errorf("rpc: missing section %q", section)
+	}
+	if err := json.Unmarshal(raw, target); err != nil {
+		return fmt.Errorf("rpc: decode section %q: %w", section, err)
+	}
+	return nil
+}
+
+// Client sends one command per TCP connection. Configure its fields before use;
+// a configured client may be used concurrently.
+type Client struct {
+	// Address is a host:port endpoint; IPv6 addresses must use brackets.
+	Address string
+	// Timeout defaults to DefaultTimeout when zero. Negative values are invalid.
+	Timeout time.Duration
+	// MaxResponseBytes defaults to DefaultMaxResponseBytes when zero.
+	MaxResponseBytes int
+}
+
+// NewClient returns a client for an explicit host:port endpoint.
+func NewClient(address string) *Client {
+	return &Client{Address: address}
+}
+
+// Do sends a JSON request and reads a NUL-terminated or EOF-terminated response.
+// Miner error statuses return both the response and an *APIError. No commands
+// are retried, since retrying a control command could repeat its side effects.
+func (c *Client) Do(ctx context.Context, request Request) (Response, error) {
+	if strings.TrimSpace(request.Command) == "" {
+		return nil, errors.New("rpc: command must not be empty")
+	}
+	if c.Timeout < 0 || c.MaxResponseBytes < 0 {
+		return nil, errors.New("rpc: timeout and response limit must not be negative")
+	}
+	timeout := c.Timeout
+	if timeout == 0 {
+		timeout = DefaultTimeout
+	}
+	limit := c.MaxResponseBytes
+	if limit == 0 {
+		limit = DefaultMaxResponseBytes
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return nil, fmt.Errorf("rpc: encode request: %w", err)
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", c.Address)
+	if err != nil {
+		return nil, requestError(ctx, "connect", err)
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			return nil, requestError(ctx, "set deadline", err)
+		}
+	}
+	if _, err := io.Copy(conn, bytes.NewReader(payload)); err != nil {
+		return nil, requestError(ctx, "write", err)
+	}
+	raw, err := readResponse(conn, limit)
+	if err != nil {
+		return nil, requestError(ctx, "read", err)
+	}
+	var response Response
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return nil, fmt.Errorf("rpc: decode response: %w", err)
+	}
+	if response == nil {
+		return nil, errors.New("rpc: expected a JSON response object")
+	}
+	if _, ok := response["STATUS"]; ok {
+		var statuses []Status
+		if err := response.Decode("STATUS", &statuses); err != nil {
+			return response, err
+		}
+		for _, status := range statuses {
+			if status.Status == "E" || status.Status == "F" {
+				return response, &APIError{Status: status}
+			}
+		}
+	}
+	return response, nil
+}
+
+func requestError(ctx context.Context, operation string, err error) error {
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	} else if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		err = context.DeadlineExceeded
+	}
+	return fmt.Errorf("rpc: %s: %w", operation, err)
+}
+
+func readResponse(reader io.Reader, limit int) ([]byte, error) {
+	var response []byte
+	var chunk [4096]byte
+	for {
+		n, err := reader.Read(chunk[:])
+		data := chunk[:n]
+		end := bytes.IndexByte(data, 0)
+		if end >= 0 {
+			data = data[:end]
+		}
+		if len(data) > limit-len(response) {
+			return nil, ErrResponseTooLarge
+		}
+		response = append(response, data...)
+		if end >= 0 || errors.Is(err, io.EOF) {
+			return response, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
