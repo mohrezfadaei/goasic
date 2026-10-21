@@ -7,8 +7,40 @@ A simplified and standardized interface for Bitcoin ASICs. GoASIC is inspired by
 The `rpc` package provides a JSON-over-TCP client for CGMiner-compatible APIs.
 The `miner` package adds read-only CGMiner monitoring with normalized firmware
 identity, summary counters, and pool data. `factory.Detect` probes an individual
-endpoint. Configuration, hardware catalogs, and subnet scanning remain to be
-implemented. No external dependencies are required.
+endpoint, while `factory.Scanner` discovers miners across endpoint lists and
+subnets. Configuration and hardware catalogs remain to be implemented.
+No external dependencies are required.
+
+## Command-line usage
+
+The read-only CLI lives in `cmd/goasic`. Build it with `just cli` or:
+
+```sh
+go build -o bin/goasic ./cmd/goasic
+bin/goasic -help
+bin/goasic identify 192.0.2.10:4028
+bin/goasic summary -timeout 2s 192.0.2.10:4028
+bin/goasic pools 192.0.2.10:4028
+bin/goasic scan -timeout 1s -deadline 30s -concurrency 16 -cidr 192.0.2.0/24
+bin/goasic scan 192.0.2.10:4028 192.0.2.11:4028
+```
+
+Use `go run ./cmd/goasic -help` without building a binary. Flags must precede
+positional targets. All commands emit indented JSON on stdout and diagnostics
+on stderr. `identify`, `summary`, and `pools` return the corresponding normalized
+library values; their `-timeout` defaults to five seconds.
+
+`scan` accepts either `-cidr` or explicit endpoints. Its options mirror the
+scanner: `-concurrency`, `-timeout`, `-max-hosts`, and subnet-only `-port`.
+`-deadline` limits the entire scan; it defaults to no overall deadline. The scan
+report contains `complete` and a `results` array whose entries include `address`,
+`detected`, and an optional `error` string. It retains failed probes and partial
+results after cancellation. Ctrl+C and termination signals cancel active work.
+
+Exit codes are `0` for successful commands or completed scans, `1` for operational
+errors (including overall deadline expiry), `2` for invalid arguments, and `130`
+for cancellation. A completed scan exits successfully even if no miners are
+found or individual probes fail; inspect each result's `detected` and `error`.
 
 ## Read normalized monitoring data
 
@@ -66,6 +98,47 @@ For custom request limits, construct a backend directly with
 `miner.NewCGMiner(rpc.Client{Address: "192.0.2.10:4028", Timeout: 2*time.Second})`.
 The backend copies the configuration and supports concurrent queries. For raw
 sections and firmware-specific fields, use the RPC client below.
+
+## Discover miners
+
+Use `factory.Scanner` to scan a CIDR range, or call `Scan` with a list of explicit
+`host:port` endpoints. The following code can run inside the `main` function
+above, using its context to bound the entire scan:
+
+```go
+scanner := factory.Scanner{Concurrency: 16, Timeout: 2 * time.Second}
+results, scanErr := scanner.ScanSubnet(ctx, "192.0.2.0/24")
+for _, result := range results {
+	if result.Err != nil {
+		continue // Failed probes remain available for inspection.
+	}
+	fmt.Printf("Found miner at %s\n", result.Miner.Address())
+}
+if scanErr != nil {
+	log.Printf("Scan stopped: %v", scanErr)
+}
+```
+
+The zero-value scanner uses 32 concurrent probes, a five-second timeout per
+probe, a 4,096-host limit, and subnet port `4028`. Configure `Concurrency`,
+`Timeout`, `MaxHosts`, and `Port` to override these defaults. Returned backends
+retain the configured timeout for later monitoring queries. `Port` applies only
+to subnet scans; endpoint lists specify their own ports.
+
+Results include both detected miners and failed probes, preserving endpoint
+input order or ascending subnet address order. `Scan` removes exact duplicate
+strings. Endpoint errors, including unsupported firmware and per-probe timeouts,
+are stored in `ScanResult.Err`; they do not fail the entire scan. Cancellation
+returns partial results for attempted endpoints together with a context error.
+Unattempted endpoints are omitted. Input and settings are validated before
+network I/O; oversized ranges return `factory.ErrScanTooLarge`.
+
+IPv4 subnet scans omit network and broadcast addresses through `/30`, include
+both `/31` addresses following [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html),
+and support individual `/32` hosts. IPv6 scans include every address in the
+specified range, subject to the same host limit. Prefixes with host bits are
+masked to their network boundary. IPv4-mapped IPv6 prefixes are rejected; use
+ordinary IPv4 CIDR notation for those targets.
 
 ## Query a miner
 
@@ -131,5 +204,5 @@ go vet ./...
 gofmt -l .
 ```
 
-The `justfile` also exposes `build`, `test`, `vet`, and `fmt` recipes.
+The `justfile` also exposes `build`, `cli`, `test`, `vet`, and `fmt` recipes.
 Tests use local TCP fake servers and do not require live mining hardware.
