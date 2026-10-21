@@ -40,7 +40,7 @@ func runWatch(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		ctx, cancel = context.WithTimeout(ctx, *deadline)
 		defer cancel()
 	}
-	backend := miner.NewCGMiner(rpc.Client{Address: flags.Arg(0), Timeout: *timeout})
+	backend := miner.New(rpc.Client{Address: flags.Arg(0), Timeout: *timeout})
 	encoder := json.NewEncoder(stdout)
 	hadErrors := false
 	err := monitor.Watch(ctx, backend, monitor.Options{Interval: *interval, Count: *count}, func(sample monitor.Sample) error {

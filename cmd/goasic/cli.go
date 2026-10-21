@@ -90,7 +90,7 @@ func runQuery(ctx context.Context, command string, args []string, stdout, stderr
 	if !validEndpoint(address) {
 		return usageError(stderr, "invalid HOST:PORT endpoint %q", address)
 	}
-	backend := miner.NewCGMiner(rpc.Client{Address: address, Timeout: *timeout})
+	backend := miner.New(rpc.Client{Address: address, Timeout: *timeout})
 	var result any
 	var err error
 	switch command {

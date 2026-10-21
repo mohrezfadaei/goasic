@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -252,5 +253,63 @@ func TestOutputFailure(t *testing.T) {
 		if code := run(context.Background(), args, failedWriter{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "output closed") {
 			t.Errorf("output failure %v: code %d, stderr %s", args, code, stderr.String())
 		}
+	}
+}
+
+func TestSimulatorFirmwareCommands(t *testing.T) {
+	load := func(name string) string {
+		t.Helper()
+		content, err := os.ReadFile("../../miner/testdata/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	for _, tc := range []struct {
+		firmware string
+		rate     float64
+		replies  map[string]string
+	}{
+		{"BMMiner", 102e12, map[string]string{"version": load("bmminer-version"), "summary": load("bmminer-summary")}},
+		{"BTMiner", 84e12, map[string]string{
+			"version": load("whatsminer-unsupported"), "summary": load("whatsminer-unsupported"),
+			"get_version": load("whatsminer-version"), "devs": load("whatsminer-devs"),
+		}},
+	} {
+		t.Run(tc.firmware, func(t *testing.T) {
+			address, _ := testMiner(t, tc.replies)
+			for _, command := range []string{"identify", "summary", "scan", "watch"} {
+				args := []string{command, address}
+				if command == "watch" {
+					args = []string{"watch", "-count", "1", address}
+				}
+				var stdout, stderr bytes.Buffer
+				if code := run(context.Background(), args, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+					t.Fatalf("%s: code %d, stderr %s", command, code, stderr.String())
+				}
+				switch command {
+				case "identify":
+					var identity device.Identity
+					if err := json.Unmarshal(stdout.Bytes(), &identity); err != nil || identity.Firmware != tc.firmware {
+						t.Fatalf("identity = %s, %v", stdout.String(), err)
+					}
+				case "summary":
+					var summary data.Summary
+					if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil || summary.AverageHashrateHPS == nil || *summary.AverageHashrateHPS != tc.rate {
+						t.Fatalf("summary = %s, %v", stdout.String(), err)
+					}
+				case "scan":
+					var report scanReport
+					if err := json.Unmarshal(stdout.Bytes(), &report); err != nil || !report.Complete || len(report.Results) != 1 || !report.Results[0].Detected {
+						t.Fatalf("scan = %s, %v", stdout.String(), err)
+					}
+				case "watch":
+					records := watchRecords(t, stdout.Bytes())
+					if len(records) != 1 || records[0].Summary == nil || records[0].Summary.AverageHashrateHPS == nil || *records[0].Summary.AverageHashrateHPS != tc.rate {
+						t.Fatalf("watch = %s", stdout.String())
+					}
+				}
+			}
+		})
 	}
 }
