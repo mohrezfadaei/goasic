@@ -21,6 +21,7 @@ bin/goasic -help
 bin/goasic identify 192.0.2.10:4028
 bin/goasic summary -timeout 2s 192.0.2.10:4028
 bin/goasic pools 192.0.2.10:4028
+bin/goasic watch -interval 10s -count 6 192.0.2.10:4028
 bin/goasic scan -timeout 1s -deadline 30s -concurrency 16 -cidr 192.0.2.0/24
 bin/goasic scan 192.0.2.10:4028 192.0.2.11:4028
 ```
@@ -41,6 +42,37 @@ Exit codes are `0` for successful commands or completed scans, `1` for operation
 errors (including overall deadline expiry), `2` for invalid arguments, and `130`
 for cancellation. A completed scan exits successfully even if no miners are
 found or individual probes fail; inspect each result's `detected` and `error`.
+
+## Continuous monitoring
+
+`watch` emits one compact JSON object per line so it can stream into scripts or
+a log file. The first summary query starts immediately. Each record contains
+`address`, the UTC completion timestamp `observed_at`, and either `summary` or
+an `error` string. Successful samples use the same units and optional fields as
+the `summary` command.
+
+```sh
+bin/goasic watch -interval 5s -timeout 2s -count 12 192.0.2.10:4028
+bin/goasic watch -interval 30s -deadline 10m 192.0.2.10:4028 > samples.jsonl
+```
+
+`-interval` defaults to ten seconds and is measured after each record is written.
+Requests never overlap. `-count` defaults to zero (unlimited); query failures
+count toward the limit. Temporary failures produce error records and polling
+continues, allowing later samples to capture recovery. A finite watch exits with
+code `1` if any sample failed, even if subsequent queries recovered; otherwise
+it exits with `0`. Overall deadline expiry exits with `1`, and cancellation exits
+with `130`, preserving already written lines. An interrupted query does not
+produce an additional sample. Output failures stop polling.
+
+Go applications can use `monitor.Watch(ctx, backend, options, emit)` with any
+`miner.Miner`. `monitor.Options` controls the interval and sample count. The
+callback receives a `monitor.Sample` containing the normalized summary or the
+original query error, retaining support for `errors.Is` and `errors.As`.
+Callbacks run sequentially; returning an error stops the session. The backend
+controls individual request timeouts, while the context bounds the whole watch.
+Completing the requested count returns nil; library callers choose their own
+policy for failed samples.
 
 ## Read normalized monitoring data
 
