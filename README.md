@@ -5,8 +5,9 @@ A simplified and standardized interface for Bitcoin ASICs. GoASIC is inspired by
 ## Status
 
 The `rpc` package provides a JSON-over-TCP client for CGMiner-compatible APIs.
-The `miner` package adds read-only CGMiner monitoring with normalized firmware
-identity, summary counters, and pool data. `factory.Detect` probes an individual
+The `miner` package adds read-only CGMiner, BMMiner, and Whatsminer monitoring
+with normalized firmware identity, summary counters, and pool data.
+`factory.Detect` probes an individual
 endpoint, while `factory.Scanner` discovers miners across endpoint lists and
 subnets. Configuration and hardware catalogs remain to be implemented.
 No external dependencies are required.
@@ -119,17 +120,29 @@ fields are pointers so an absent metric remains distinct from a reported zero.
 Share counters retain integer precision. Pool order and IDs follow the firmware,
 including gaps in IDs.
 
-Detection currently requires a `VERSION` reply with nonempty `CGMiner` and `API`
-fields. It identifies firmware, not the ASIC's model or manufacturer. BMMiner,
-BTMiner, and other vendor-specific payloads are not yet normalized. Malformed
-monitoring data returns `miner.ErrInvalidResponse`; unknown firmware returns
+CGMiner and BMMiner identification uses the `VERSION` reply. When an
+invalid-command reply explicitly identifies Whatsminer, the compatible backend
+uses `get_version` for identity and `devs` for monitoring. It identifies firmware,
+not the ASIC's model or manufacturer. Other firmware families still require
+adapters. Malformed monitoring data returns `miner.ErrInvalidResponse`;
+unknown firmware returns
 `miner.ErrUnsupportedFirmware`. RPC and context errors remain accessible through
 `errors.As` and `errors.Is`.
 
 For custom request limits, construct a backend directly with
-`miner.NewCGMiner(rpc.Client{Address: "192.0.2.10:4028", Timeout: 2*time.Second})`.
+`miner.New(rpc.Client{Address: "192.0.2.10:4028", Timeout: 2*time.Second})`.
 The backend copies the configuration and supports concurrent queries. For raw
 sections and firmware-specific fields, use the RPC client below.
+
+`miner.NewCGMiner` and `miner.NewWhatsminer` select explicit protocol adapters.
+CGMiner/BMMiner summary rates in MHS, GHS, or THS are converted to hashes per
+second; conflicting rates or overflow return an error. Whatsminer sums per-board
+hashrates and counters from `devs`, and uses the smallest reported board uptime.
+An aggregate metric remains unknown if any board omits it. These counters describe
+the device totals; pool counters remain available separately through `Pools`.
+Compatibility fallback shares one operation timeout and does not run after
+connection errors, permission errors, or unrelated firmware errors. Whatsminer
+encrypted control commands and newer protocol variants are not implemented.
 
 ## Discover miners
 
@@ -221,7 +234,9 @@ alongside the response; warnings remain available in `STATUS`. Use `errors.As`
 to inspect miner errors and `errors.Is` for context errors or
 `rpc.ErrResponseTooLarge`. Combined commands preserve nested sections, but their
 nested status values must be inspected by the caller. Vendor-specific protocol
-extensions and malformed firmware JSON are not normalized.
+extensions and malformed firmware JSON are not normalized. Both CGMiner status
+arrays and Whatsminer scalar status envelopes are supported. `Response.Statuses()`
+provides normalized status entries while structured `Msg` payloads remain intact.
 
 Protocol reference: [CGMiner API documentation](https://github.com/ckolivas/cgminer/blob/master/API-README).
 
@@ -238,3 +253,33 @@ gofmt -l .
 
 The `justfile` also exposes `build`, `cli`, `test`, `vet`, and `fmt` recipes.
 Tests use local TCP fake servers and do not require live mining hardware.
+
+## Upstream simulator integration
+
+An optional integration harness runs the compiled CLI against the unmodified
+RPC handlers in [UpstreamData's ASIC simulator](https://github.com/UpstreamData/asic_simulator).
+It starts every registered model on an ephemeral loopback port and checks
+identity, summary metrics, pools, endpoint and subnet discovery, and two watch
+samples. It compares normalized values against replies read directly from the
+simulator, including hashrate units. Web APIs are not exercised.
+
+To prepare a local checkout and isolated environment using `uv`:
+
+```sh
+git clone git@github.com:UpstreamData/asic_simulator.git asic_simulator
+uv python install 3.12
+uv venv --python 3.12 asic_simulator/.venv
+uv pip install --python asic_simulator/.venv/bin/python -r asic_simulator/requirements.txt
+go build -o bin/goasic ./cmd/goasic
+asic_simulator/.venv/bin/python scripts/test_asic_simulator.py
+```
+
+The checkout and generated reports are ignored by this repository. The harness
+writes command output and reference replies to `bin/asic-simulator-report.json`
+and exits with `1` when compatibility checks fail. It is separate from the
+default Go test suite.
+
+Against simulator commit `2ec84a1`, all 66 checks pass across ten Antminer models
+and one Whatsminer model. This covers identity, normalized summary metrics,
+pools, endpoint and subnet discovery, and watch output for every model. It does
+not establish compatibility with physical hardware or other firmware versions.
