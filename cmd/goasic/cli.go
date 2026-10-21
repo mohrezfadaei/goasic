@@ -22,6 +22,7 @@ Commands:
   identify   Read firmware identity from a host:port endpoint
   summary    Read normalized summary metrics from a host:port endpoint
   pools      Read configured pools from a host:port endpoint
+  watch      Stream summary samples from a host:port endpoint as JSON Lines
   scan       Discover miners at host:port endpoints or in a CIDR subnet
 
 All commands write JSON to stdout and diagnostics to stderr.
@@ -46,6 +47,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runQuery(ctx, args[0], args[1:], stdout, stderr)
 	case "scan":
 		return runScan(ctx, args[1:], stdout, stderr)
+	case "watch":
+		return runWatch(ctx, args[1:], stdout, stderr)
 	default:
 		return usageError(stderr, "unknown command %q; use goasic -help", args[0])
 	}
