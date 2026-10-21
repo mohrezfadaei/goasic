@@ -12,14 +12,14 @@ import (
 )
 
 // Detect probes an explicit host:port endpoint with the version command and
-// returns a supported read-only backend. Currently only CGMiner is supported.
+// returns a CGMiner, BMMiner, or Whatsminer-compatible read-only backend.
 // RPC defaults apply; use the context to impose a shorter detection deadline.
 func Detect(ctx context.Context, address string) (miner.Miner, error) {
 	return detect(ctx, address, 0)
 }
 
 func detect(ctx context.Context, address string, timeout time.Duration) (miner.Miner, error) {
-	backend := miner.NewCGMiner(rpc.Client{Address: address, Timeout: timeout})
+	backend := miner.New(rpc.Client{Address: address, Timeout: timeout})
 	if _, err := backend.Identify(ctx); err != nil {
 		return nil, fmt.Errorf("factory: detect: %w", err)
 	}

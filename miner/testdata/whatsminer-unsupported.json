@@ -1,0 +1,12 @@
+{
+  "STATUS": [
+    {
+      "Code": 14,
+      "Description": "whatsminer v1.4",
+      "Msg": "invalid cmd",
+      "STATUS": "E",
+      "When": 1700000000
+    }
+  ],
+  "id": 1
+}

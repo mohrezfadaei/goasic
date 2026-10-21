@@ -11,8 +11,7 @@ import (
 	"github.com/mohrezfadaei/goasic/rpc"
 )
 
-// CGMiner implements monitoring using CGMiner's version, summary, and pools
-// commands. Vendor-specific fields and extensions are not interpreted.
+// CGMiner implements CGMiner and BMMiner version, summary, and pools commands.
 type CGMiner struct {
 	client rpc.Client
 }
@@ -28,11 +27,11 @@ func NewCGMiner(client rpc.Client) *CGMiner {
 // Address returns the miner's host:port endpoint.
 func (m *CGMiner) Address() string { return m.client.Address }
 
-// Identify reads firmware identity from the version command. Only replies with
-// a nonempty CGMiner version and API version identify a supported backend.
+// Identify reads CGMiner or BMMiner firmware identity from the version command.
 func (m *CGMiner) Identify(ctx context.Context) (device.Identity, error) {
 	var versions []struct {
 		CGMiner string `json:"CGMiner"`
+		BMMiner string `json:"BMMiner"`
 		API     string `json:"API"`
 	}
 	if err := m.query(ctx, "version", "VERSION", &versions); err != nil {
@@ -42,6 +41,10 @@ func (m *CGMiner) Identify(ctx context.Context) (device.Identity, error) {
 		return device.Identity{}, invalid("VERSION must contain exactly one entry")
 	}
 	version := strings.TrimSpace(versions[0].CGMiner)
+	firmware := "CGMiner"
+	if bmVersion := strings.TrimSpace(versions[0].BMMiner); bmVersion != "" {
+		firmware, version = "BMMiner", bmVersion
+	}
 	if version == "" {
 		return device.Identity{}, ErrUnsupportedFirmware
 	}
@@ -49,7 +52,7 @@ func (m *CGMiner) Identify(ctx context.Context) (device.Identity, error) {
 	if api == "" {
 		return device.Identity{}, invalid("VERSION is missing the API version")
 	}
-	return device.Identity{Firmware: "CGMiner", Version: version, APIVersion: api}, nil
+	return device.Identity{Firmware: firmware, Version: version, APIVersion: api}, nil
 }
 
 // Summary returns the miner-wide counters and average hashrate. Missing fields
@@ -58,6 +61,8 @@ func (m *CGMiner) Summary(ctx context.Context) (data.Summary, error) {
 	var summaries []struct {
 		Elapsed        *uint64  `json:"Elapsed"`
 		AverageMHS     *float64 `json:"MHS av"`
+		AverageGHS     *float64 `json:"GHS av"`
+		AverageTHS     *float64 `json:"THS av"`
 		Accepted       *uint64  `json:"Accepted"`
 		Rejected       *uint64  `json:"Rejected"`
 		HardwareErrors *uint64  `json:"Hardware Errors"`
@@ -69,16 +74,12 @@ func (m *CGMiner) Summary(ctx context.Context) (data.Summary, error) {
 		return data.Summary{}, invalid("SUMMARY must contain exactly one entry")
 	}
 	s := summaries[0]
-	if s.Elapsed == nil && s.AverageMHS == nil && s.Accepted == nil && s.Rejected == nil && s.HardwareErrors == nil {
+	if s.Elapsed == nil && s.AverageMHS == nil && s.AverageGHS == nil && s.AverageTHS == nil && s.Accepted == nil && s.Rejected == nil && s.HardwareErrors == nil {
 		return data.Summary{}, invalid("SUMMARY contains no supported metrics")
 	}
-	var hashrate *float64
-	if s.AverageMHS != nil {
-		hps := *s.AverageMHS * 1e6
-		if hps < 0 || math.IsInf(hps, 0) || math.IsNaN(hps) {
-			return data.Summary{}, invalid("SUMMARY contains an invalid average hashrate")
-		}
-		hashrate = &hps
+	hashrate, err := normalizedHashrate(s.AverageMHS, s.AverageGHS, s.AverageTHS)
+	if err != nil {
+		return data.Summary{}, err
 	}
 	return data.Summary{
 		UptimeSeconds: s.Elapsed, AverageHashrateHPS: hashrate,
@@ -128,8 +129,8 @@ func (m *CGMiner) query(ctx context.Context, command, section string, target any
 	if err != nil {
 		return fmt.Errorf("miner: %s: %w", command, err)
 	}
-	var statuses []rpc.Status
-	if err := response.Decode("STATUS", &statuses); err != nil {
+	statuses, err := response.Statuses()
+	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidResponse, command, err)
 	}
 	if len(statuses) == 0 {
@@ -144,6 +145,24 @@ func (m *CGMiner) query(ctx context.Context, command, section string, target any
 		return fmt.Errorf("%w: %s: %w", ErrInvalidResponse, command, err)
 	}
 	return nil
+}
+
+func normalizedHashrate(mhs, ghs, ths *float64) (*float64, error) {
+	var result *float64
+	for index, rate := range []*float64{mhs, ghs, ths} {
+		if rate == nil {
+			continue
+		}
+		hps := *rate * []float64{1e6, 1e9, 1e12}[index]
+		if hps < 0 || math.IsInf(hps, 0) || math.IsNaN(hps) {
+			return nil, invalid("invalid average hashrate")
+		}
+		if result != nil && math.Abs(*result-hps) > math.Max(math.Abs(*result), math.Abs(hps))*1e-6 {
+			return nil, invalid("conflicting average hashrate units")
+		}
+		result = &hps
+	}
+	return result, nil
 }
 
 func invalid(reason string) error {

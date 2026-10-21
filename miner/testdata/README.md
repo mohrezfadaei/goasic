@@ -12,3 +12,11 @@ They were not captured from physical mining hardware.
 
 Extra fields exercise compatibility with unrecognized firmware metrics.
 Addresses and worker names are placeholders.
+
+The `bmminer-*` and `whatsminer-*` fixtures were captured from unmodified
+[UpstreamData ASIC simulator](https://github.com/UpstreamData/asic_simulator)
+RPC handlers at commit `2ec84a17727d1ea966314d8c742be9313c58c9f7`.
+Timestamps and uptime were fixed for reproducible tests. The Antminer fixtures
+exercise BMMiner identity and GHS hashrates; Whatsminer fixtures exercise scalar
+status envelopes, command fallback, and aggregation of three boards. They are
+simulated responses, not captures from physical miners.

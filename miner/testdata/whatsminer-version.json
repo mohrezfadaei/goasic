@@ -1,0 +1,10 @@
+{
+  "STATUS": "S",
+  "When": 1700000000,
+  "Code": 131,
+  "Msg": {
+    "api_ver": "whatsminer v1.4",
+    "fw_ver": "20230925.13.REL"
+  },
+  "Description": "whatsminer v1.4"
+}
