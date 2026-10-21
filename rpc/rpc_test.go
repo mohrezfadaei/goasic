@@ -85,6 +85,10 @@ func TestDoResponses(t *testing.T) {
 	}{
 		{"EOF", `{"VERSION":[{"API":"3.1"}]}`, false, false},
 		{"warning", `{"STATUS":[{"STATUS":"W","Msg":"warning"}]}`, false, false},
+		{"scalar success payload", `{"STATUS":"S","Code":131,"Msg":{"fw_ver":"20230925.13.REL"}}`, false, false},
+		{"scalar error", `{"STATUS":"E","Code":14,"Msg":"invalid cmd"}`, true, true},
+		{"scalar fatal object", `{"STATUS":"F","Code":1,"Msg":{"reason":"failed"}}`, true, true},
+		{"malformed scalar code", `{"STATUS":"S","Code":"invalid","Msg":{}}`, true, false},
 		{"error", `{"STATUS":[{"STATUS":"E","Code":14,"Msg":"denied"}]}`, true, true},
 		{"fatal after success", `{"STATUS":[{"STATUS":"S"},{"STATUS":"F","Code":1}]}`, true, true},
 		{"invalid JSON", `{"STATUS":`, true, false},

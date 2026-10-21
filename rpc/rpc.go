@@ -65,6 +65,45 @@ func (r Response) Decode(section string, target any) error {
 	return nil
 }
 
+// Statuses decodes CGMiner status arrays or Whatsminer scalar status envelopes.
+// Structured Msg payloads remain in the response for section decoding.
+func (r Response) Statuses() ([]Status, error) {
+	raw, ok := r["STATUS"]
+	if !ok {
+		return nil, nil
+	}
+	if raw = bytes.TrimSpace(raw); len(raw) > 0 && raw[0] == '"' {
+		var status Status
+		for key, target := range map[string]any{
+			"STATUS": &status.Status, "When": &status.When,
+			"Code": &status.Code, "Description": &status.Description,
+		} {
+			if _, exists := r[key]; exists {
+				if err := r.Decode(key, target); err != nil {
+					return nil, err
+				}
+			}
+		}
+		switch status.Status {
+		case "S", "I", "W", "E", "F":
+		default:
+			return nil, fmt.Errorf("rpc: invalid scalar status %q", status.Status)
+		}
+		if message, exists := r["Msg"]; exists {
+			if err := json.Unmarshal(message, &status.Message); err != nil {
+				// Whatsminer uses Msg objects as successful response payloads.
+				status.Message = string(message)
+			}
+		}
+		return []Status{status}, nil
+	}
+	var statuses []Status
+	if err := r.Decode("STATUS", &statuses); err != nil {
+		return nil, err
+	}
+	return statuses, nil
+}
+
 // Client sends one command per TCP connection. Configure its fields before use;
 // a configured client may be used concurrently.
 type Client struct {
@@ -131,15 +170,13 @@ func (c *Client) Do(ctx context.Context, request Request) (Response, error) {
 	if response == nil {
 		return nil, errors.New("rpc: expected a JSON response object")
 	}
-	if _, ok := response["STATUS"]; ok {
-		var statuses []Status
-		if err := response.Decode("STATUS", &statuses); err != nil {
-			return response, err
-		}
-		for _, status := range statuses {
-			if status.Status == "E" || status.Status == "F" {
-				return response, &APIError{Status: status}
-			}
+	statuses, err := response.Statuses()
+	if err != nil {
+		return response, err
+	}
+	for _, status := range statuses {
+		if status.Status == "E" || status.Status == "F" {
+			return response, &APIError{Status: status}
 		}
 	}
 	return response, nil
