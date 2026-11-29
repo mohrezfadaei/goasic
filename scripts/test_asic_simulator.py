@@ -50,6 +50,11 @@ async def execute(binary, args):
     }
 
 
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
 def check_summary(summary, reference):
     if "SUMMARY" in reference["summary"]:
         source = reference["summary"]["SUMMARY"][0]
@@ -57,7 +62,7 @@ def check_summary(summary, reference):
         # Whatsminer exposes per-board devs instead of a summary command.
         # Derive an independent expected aggregate from the upstream reply.
         boards = reference["devs"]["DEVS"]
-        assert boards, "simulator returned no boards"
+        require(boards, "simulator returned no boards")
         source = {
             "MHS av": sum(board["MHS av"] for board in boards),
             "Elapsed": min(board["Device Elapsed"] for board in boards),
@@ -69,27 +74,28 @@ def check_summary(summary, reference):
         ("Hardware Errors", "hardware_errors"),
     ):
         if original in source:
-            assert summary.get(normalized) == source[original], f"incorrect {normalized}"
+            require(summary.get(normalized) == source[original], f"incorrect {normalized}")
     if "Elapsed" in source:
-        assert summary.get("uptime_seconds", -1) >= source["Elapsed"], "missing or incorrect uptime"
+        require(summary.get("uptime_seconds", -1) >= source["Elapsed"], "missing or incorrect uptime")
     for field, scale in (("MHS av", 1e6), ("GHS av", 1e9), ("THS av", 1e12)):
         if field in source:
             expected = source[field] * scale
             actual = summary.get("average_hashrate_hps")
-            assert actual is not None and math.isclose(actual, expected, rel_tol=1e-9), (
-                f"{field} requires average_hashrate_hps={expected:g}; got {actual}"
+            require(
+                actual is not None and math.isclose(actual, expected, rel_tol=1e-9),
+                f"{field} requires average_hashrate_hps={expected:g}; got {actual}",
             )
             break
 
 
 def validate(name, result, reference):
-    assert result["exit_code"] == 0, result["stderr"] or f"exit {result['exit_code']}"
+    require(result["exit_code"] == 0, result["stderr"] or f"exit {result['exit_code']}")
     if name == "watch":
         records = [json.loads(line) for line in result["stdout"].splitlines()]
-        assert len(records) == 2, "watch did not produce two samples"
+        require(len(records) == 2, "watch did not produce two samples")
         for record in records:
-            assert record.get("observed_at"), "missing sample timestamp"
-            assert "error" not in record, record.get("error")
+            require(record.get("observed_at"), "missing sample timestamp")
+            require("error" not in record, record.get("error"))
             check_summary(record["summary"], reference)
         return
     output = json.loads(result["stdout"])
@@ -101,19 +107,19 @@ def validate(name, result, reference):
         else:
             version = reference["get_version"]["Msg"]
             expected = {"firmware": "BTMiner", "version": version["fw_ver"], "api_version": version["api_ver"].removeprefix("whatsminer v")}
-        assert output == expected, f"incorrect firmware identity: {output} != {expected}"
+        require(output == expected, f"incorrect firmware identity: {output} != {expected}")
     elif name == "summary":
         check_summary(output, reference)
     elif name == "pools":
         expected = reference["pools"]["POOLS"]
-        assert len(output) == len(expected), "incorrect pool count"
+        require(len(output) == len(expected), "incorrect pool count")
         for pool, source in zip(output, expected):
             for normalized, original in (("id", "POOL"), ("url", "URL"), ("user", "User"), ("status", "Status"), ("accepted_shares", "Accepted")):
-                assert pool[normalized] == source[original], f"incorrect pool {normalized}"
+                require(pool[normalized] == source[original], f"incorrect pool {normalized}")
     else:
-        assert output["complete"] and len(output["results"]) == 1, "incomplete or duplicated discovery results"
+        require(output["complete"] and len(output["results"]) == 1, "incomplete or duplicated discovery results")
         entry = output["results"][0]
-        assert entry["detected"], entry.get("error", "miner was not detected")
+        require(entry["detected"], entry.get("error", "miner was not detected"))
 
 
 async def test_all(args):
@@ -168,7 +174,7 @@ async def test_all(args):
                         try:
                             validate(name, result, reference)
                             result.update(passed=True, detail="ok")
-                        except (AssertionError, KeyError, ValueError, StopIteration) as error:
+                        except (KeyError, ValueError, StopIteration) as error:
                             result.update(passed=False, detail=str(error))
                         entry["checks"][name] = result
                     report["models"].append(entry)
