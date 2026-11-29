@@ -1,0 +1,43 @@
+{
+  "STATUS": [
+    {
+      "Code": 11,
+      "Description": "cgminer 1.0.0",
+      "Msg": "Summary",
+      "STATUS": "S",
+      "When": 1700000000
+    }
+  ],
+  "SUMMARY": [
+    {
+      "Accepted": 1000,
+      "Best Share": 1000000000,
+      "Device Hardware%": 1.0,
+      "Device Rejected%": 0.0,
+      "Difficulty Accepted": 1000000000.0,
+      "Difficulty Rejected": 1000000.0,
+      "Difficulty Stale": 0.0,
+      "Discarded": 100000,
+      "Elapsed": 10000,
+      "Found Blocks": 0,
+      "GHS 30m": 102000.0,
+      "GHS 5s": 102000.0,
+      "GHS av": 102000.0,
+      "Get Failures": 3,
+      "Getwork": 9000,
+      "Hardware Errors": 1,
+      "Last getwork": 1000000000,
+      "Local Work": 100000,
+      "Network Blocks": 400,
+      "Pool Rejected%": 0.0,
+      "Pool Stale%": 0.0,
+      "Rejected": 100,
+      "Remote Failures": 0,
+      "Stale": 10,
+      "Total MH": 10000000000000.0,
+      "Utility": 10.0,
+      "Work Utility": 1000000.0
+    }
+  ],
+  "id": 1
+}

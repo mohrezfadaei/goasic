@@ -1,0 +1,8 @@
+{
+  "STATUS": [{"STATUS": "S", "When": 1700000000, "Code": 7, "Msg": "2 Pool(s)", "Description": "cgminer 4.11.1"}],
+  "POOLS": [
+    {"POOL": 0, "URL": "stratum+tcp://pool.example:3333", "User": "worker.1", "Status": "Alive", "Priority": 0, "Accepted": 9007199254740993, "Rejected": 2, "Stratum Active": true},
+    {"POOL": 2, "URL": "stratum+tcp://backup.example:3333", "User": "worker.2", "Status": "Disabled", "Priority": 1, "Accepted": 0, "Rejected": 0}
+  ],
+  "id": 1
+}

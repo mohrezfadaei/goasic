@@ -1,0 +1,5 @@
+{
+  "STATUS": [{"STATUS": "S", "When": 1700000000, "Code": 11, "Msg": "Summary", "Description": "cgminer 4.11.1"}],
+  "SUMMARY": [{"Elapsed": 3600, "MHS av": 13500000.25, "MHS 5s": 14000000, "Accepted": 9007199254740993, "Rejected": 2, "Hardware Errors": 0, "Utility": 10.5}],
+  "id": 1
+}
