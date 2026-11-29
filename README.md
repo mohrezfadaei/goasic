@@ -122,9 +122,14 @@ including gaps in IDs.
 
 CGMiner and BMMiner identification uses the `VERSION` reply. When an
 invalid-command reply explicitly identifies Whatsminer, the compatible backend
-uses `get_version` for identity and `devs` for monitoring. It identifies firmware,
-not the ASIC's model or manufacturer. Other firmware families still require
-adapters. Malformed monitoring data returns `miner.ErrInvalidResponse`;
+uses `get_version` for identity and `devs` for monitoring. Identity always
+includes the firmware, its version, and the API version. When the firmware
+reports them, it also includes optional `make`, `model`, `mac`, and `hostname`
+fields. Antminer `Type` values such as `Antminer S19j Pro` become make `Bitmain`
+and model `S19j Pro`. Whatsminer identity has make `MicroBT` and, when the
+optional `devdetails` query succeeds, the reported model. Optional fields are
+omitted when unknown and are never guessed from firmware names. Other firmware
+families still require adapters. Malformed monitoring data returns `miner.ErrInvalidResponse`;
 unknown firmware returns
 `miner.ErrUnsupportedFirmware`. RPC and context errors remain accessible through
 `errors.As` and `errors.Is`.

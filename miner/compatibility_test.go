@@ -23,7 +23,7 @@ func TestBMMinerMonitoring(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity, err := backend.Identify(context.Background())
-	if err != nil || identity != (device.Identity{Firmware: "BMMiner", Version: "1.0.0", APIVersion: "3.1"}) {
+	if err != nil || identity != (device.Identity{Firmware: "BMMiner", Version: "1.0.0", APIVersion: "3.1", Make: "Bitmain", Model: "S19j Pro"}) {
 		t.Fatalf("BMMiner identity = %+v, %v", identity, err)
 	}
 	summary, err := backend.Summary(context.Background())
@@ -69,6 +69,7 @@ func TestWhatsminerMonitoringAndDetection(t *testing.T) {
 		"version":     fixture(t, "whatsminer-unsupported"),
 		"summary":     fixture(t, "whatsminer-unsupported"),
 		"get_version": fixture(t, "whatsminer-version"),
+		"devdetails":  fixture(t, "whatsminer-devdetails"),
 		"devs":        fixture(t, "whatsminer-devs"),
 		"pools":       fixture(t, "pools"),
 	})
@@ -80,7 +81,7 @@ func TestWhatsminerMonitoringAndDetection(t *testing.T) {
 		t.Fatal("backend lost endpoint")
 	}
 	identity, err := backend.Identify(context.Background())
-	if err != nil || identity != (device.Identity{Firmware: "BTMiner", Version: "20230925.13.REL", APIVersion: "1.4"}) {
+	if err != nil || identity != (device.Identity{Firmware: "BTMiner", Version: "20230925.13.REL", APIVersion: "1.4", Make: "MicroBT", Model: "M30SVG10"}) {
 		t.Fatalf("Whatsminer identity = %+v, %v", identity, err)
 	}
 	summary, err := backend.Summary(context.Background())
@@ -95,7 +96,7 @@ func TestWhatsminerMonitoringAndDetection(t *testing.T) {
 	if err != nil || len(pools) != 2 {
 		t.Fatalf("Whatsminer pools = %+v, %v", pools, err)
 	}
-	for _, want := range []string{"version", "get_version", "version", "get_version", "summary", "devs", "pools"} {
+	for _, want := range []string{"version", "get_version", "devdetails", "version", "get_version", "devdetails", "summary", "devs", "pools"} {
 		if request := <-requests; request.Command != want {
 			t.Fatalf("request = %s, want %s", request.Command, want)
 		}
@@ -133,6 +134,43 @@ func TestWhatsminerPartialTotalsIgnoreBoardOrder(t *testing.T) {
 		summary, err := miner.NewWhatsminer(rpc.Client{Address: address}).Summary(t.Context())
 		if err != nil || summary.AcceptedShares != nil || summary.AverageHashrateHPS != nil {
 			t.Errorf("reply %s: summary = %+v, error = %v, want unknown aggregates", payload, summary, err)
+		}
+	}
+}
+
+func TestHardwareIdentityFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		want         device.Identity
+	}{
+		{"antminer type", `"Type":"Antminer S19 XP"`, device.Identity{Make: "Bitmain", Model: "S19 XP"}},
+		{"other type", `"Type":"AvalonMiner 1246"`, device.Identity{Model: "AvalonMiner 1246"}},
+		{"model and network", `"Model":"S9","mac":" 02:00:00:00:00:01 ","Hostname":"miner-01"`, device.Identity{Model: "S9", MAC: "02:00:00:00:00:01", Hostname: "miner-01"}},
+		{"non-string fields ignored", `"Type":7,"MAC":null,"Hostname":["x"]`, device.Identity{}},
+		{"blank prefix", `"Type":"Antminer  "`, device.Identity{Model: "Antminer"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			address, _ := fakeMiner(t, map[string]string{"version": `{"STATUS":[{"STATUS":"S"}],"VERSION":[{"CGMiner":"4.11.1","API":"3.7",` + tc.fields + `}]}`})
+			identity, err := miner.NewCGMiner(rpc.Client{Address: address}).Identify(t.Context())
+			tc.want.Firmware, tc.want.Version, tc.want.APIVersion = "CGMiner", "4.11.1", "3.7"
+			if err != nil || identity != tc.want {
+				t.Fatalf("identity = %+v, %v, want %+v", identity, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestWhatsminerIdentityWithoutDevdetails(t *testing.T) {
+	for _, devdetails := range []string{
+		`{"STATUS":"E","Code":14,"Msg":"invalid cmd","Description":"whatsminer v1.4"}`,
+		`{"STATUS":"S","Msg":"Device Details","DEVDETAILS":[]}`,
+		`not json`,
+	} {
+		address, _ := fakeMiner(t, map[string]string{"get_version": fixture(t, "whatsminer-version"), "devdetails": devdetails})
+		identity, err := miner.NewWhatsminer(rpc.Client{Address: address}).Identify(t.Context())
+		want := device.Identity{Firmware: "BTMiner", Version: "20230925.13.REL", APIVersion: "1.4", Make: "MicroBT"}
+		if err != nil || identity != want {
+			t.Errorf("devdetails %s: identity = %+v, %v, want %+v", devdetails, identity, err, want)
 		}
 	}
 }

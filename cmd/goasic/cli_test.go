@@ -273,7 +273,8 @@ func TestSimulatorFirmwareCommands(t *testing.T) {
 		{"BMMiner", 102e12, map[string]string{"version": load("bmminer-version"), "summary": load("bmminer-summary")}},
 		{"BTMiner", 84e12, map[string]string{
 			"version": load("whatsminer-unsupported"), "summary": load("whatsminer-unsupported"),
-			"get_version": load("whatsminer-version"), "devs": load("whatsminer-devs"),
+			"get_version": load("whatsminer-version"), "devdetails": load("whatsminer-devdetails"),
+			"devs": load("whatsminer-devs"),
 		}},
 	} {
 		t.Run(tc.firmware, func(t *testing.T) {
