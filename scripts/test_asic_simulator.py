@@ -104,9 +104,17 @@ def validate(name, result, reference):
             version = reference["version"]["VERSION"][0]
             firmware = next(key for key in ("CGMiner", "BMMiner", "BTMiner") if key in version)
             expected = {"firmware": firmware, "version": version[firmware], "api_version": version["API"]}
+            kind = version.get("Type", "").strip()
+            if kind.startswith("Antminer "):
+                expected.update(make="Bitmain", model=kind.removeprefix("Antminer ").strip())
+            elif kind:
+                expected["model"] = kind
         else:
             version = reference["get_version"]["Msg"]
-            expected = {"firmware": "BTMiner", "version": version["fw_ver"], "api_version": version["api_ver"].removeprefix("whatsminer v")}
+            expected = {"firmware": "BTMiner", "version": version["fw_ver"], "api_version": version["api_ver"].removeprefix("whatsminer v"), "make": "MicroBT"}
+            details = reference["devdetails"].get("DEVDETAILS") or [{}]
+            if details[0].get("Model", "").strip():
+                expected["model"] = details[0]["Model"].strip()
         require(output == expected, f"incorrect firmware identity: {output} != {expected}")
     elif name == "summary":
         check_summary(output, reference)
@@ -158,7 +166,7 @@ async def test_all(args):
                         for command in ("version", "summary", "pools")
                     }
                     if family == "whatsminer":
-                        for command in ("get_version", "devs"):
+                        for command in ("get_version", "devdetails", "devs"):
                             reference[command] = await reference_query(port, command)
                     entry = {"family": family, "firmware": firmware, "model": model, "reference": reference, "checks": {}}
                     commands = {

@@ -11,7 +11,8 @@ import (
 	"github.com/mohrezfadaei/goasic/rpc"
 )
 
-// Whatsminer implements the read-only get_version, devs, and pools API commands.
+// Whatsminer implements the read-only get_version, devdetails, devs, and pools
+// API commands.
 // Authentication and encrypted control commands are not implemented.
 type Whatsminer struct {
 	base *CGMiner
@@ -27,7 +28,9 @@ func NewWhatsminer(client rpc.Client) *Whatsminer {
 // Address returns the miner's host:port endpoint.
 func (m *Whatsminer) Address() string { return m.base.Address() }
 
-// Identify returns BTMiner firmware and API versions from get_version.
+// Identify returns BTMiner firmware and API versions from get_version. The
+// Whatsminer API is specific to MicroBT. The hardware model comes from
+// devdetails; if that query fails for any reason, the model is left empty.
 func (m *Whatsminer) Identify(ctx context.Context) (device.Identity, error) {
 	var version struct {
 		API      string `json:"api_ver"`
@@ -46,7 +49,12 @@ func (m *Whatsminer) Identify(ctx context.Context) (device.Identity, error) {
 	if api == "" || fw == "" {
 		return device.Identity{}, invalid("get_version is missing firmware or API version")
 	}
-	return device.Identity{Firmware: "BTMiner", Version: fw, APIVersion: api}, nil
+	identity := device.Identity{Firmware: "BTMiner", Version: fw, APIVersion: api, Make: "MicroBT"}
+	var details []hardwareFields
+	if err := m.base.query(ctx, "devdetails", "DEVDETAILS", &details); err == nil && len(details) > 0 {
+		details[0].apply(&identity)
+	}
+	return identity, nil
 }
 
 // Pools returns the standard CGMiner-shaped pool data exposed by Whatsminer.

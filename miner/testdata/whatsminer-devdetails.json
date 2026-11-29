@@ -1,0 +1,38 @@
+{
+  "STATUS": [
+    {
+      "Code": 69,
+      "Description": "cgminer 4.9.2",
+      "Msg": "Device Details",
+      "STATUS": "S",
+      "When": 1700000000
+    }
+  ],
+  "DEVDETAILS": [
+    {
+      "DEVDETAILS": 0,
+      "Name": "SM",
+      "ID": 0,
+      "Driver": "bitmicro",
+      "Kernel": "",
+      "Model": "M30SVG10"
+    },
+    {
+      "DEVDETAILS": 1,
+      "Name": "SM",
+      "ID": 1,
+      "Driver": "bitmicro",
+      "Kernel": "",
+      "Model": "M30SVG10"
+    },
+    {
+      "DEVDETAILS": 2,
+      "Name": "SM",
+      "ID": 2,
+      "Driver": "bitmicro",
+      "Kernel": "",
+      "Model": "M30SVG10"
+    }
+  ],
+  "id": 1
+}

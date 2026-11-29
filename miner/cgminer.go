@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -30,30 +31,90 @@ func (m *CGMiner) Address() string { return m.client.Address }
 
 // Identify reads CGMiner or BMMiner firmware identity from the version command.
 func (m *CGMiner) Identify(ctx context.Context) (device.Identity, error) {
-	var versions []struct {
+	var entries []json.RawMessage
+	if err := m.query(ctx, "version", "VERSION", &entries); err != nil {
+		return device.Identity{}, err
+	}
+	if len(entries) != 1 {
+		return device.Identity{}, invalid("VERSION must contain exactly one entry")
+	}
+	var reply struct {
 		CGMiner string `json:"CGMiner"`
 		BMMiner string `json:"BMMiner"`
 		API     string `json:"API"`
 	}
-	if err := m.query(ctx, "version", "VERSION", &versions); err != nil {
-		return device.Identity{}, err
+	var hardware hardwareFields
+	if err := json.Unmarshal(entries[0], &reply); err != nil {
+		return device.Identity{}, fmt.Errorf("%w: version: %w", ErrInvalidResponse, err)
 	}
-	if len(versions) != 1 {
-		return device.Identity{}, invalid("VERSION must contain exactly one entry")
+	if err := json.Unmarshal(entries[0], &hardware); err != nil {
+		return device.Identity{}, fmt.Errorf("%w: version: %w", ErrInvalidResponse, err)
 	}
-	version := strings.TrimSpace(versions[0].CGMiner)
+	version := strings.TrimSpace(reply.CGMiner)
 	firmware := "CGMiner"
-	if bmVersion := strings.TrimSpace(versions[0].BMMiner); bmVersion != "" {
+	if bmVersion := strings.TrimSpace(reply.BMMiner); bmVersion != "" {
 		firmware, version = "BMMiner", bmVersion
 	}
 	if version == "" {
 		return device.Identity{}, ErrUnsupportedFirmware
 	}
-	api := strings.TrimSpace(versions[0].API)
+	api := strings.TrimSpace(reply.API)
 	if api == "" {
 		return device.Identity{}, invalid("VERSION is missing the API version")
 	}
-	return device.Identity{Firmware: firmware, Version: version, APIVersion: api}, nil
+	identity := device.Identity{Firmware: firmware, Version: version, APIVersion: api}
+	hardware.apply(&identity)
+	return identity, nil
+}
+
+// hardwareFields holds optional hardware details that some firmware adds to
+// identity replies. Antminer types are reported as "Antminer <model>". Keys
+// match case-insensitively, and values that are not strings are ignored, so
+// these optional details never invalidate an identity reply.
+type hardwareFields struct {
+	Type, Model, MAC, Hostname string
+}
+
+func (h *hardwareFields) UnmarshalJSON(content []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(content, &fields); err != nil {
+		return err
+	}
+	for key, raw := range fields {
+		var value string
+		if json.Unmarshal(raw, &value) != nil {
+			continue
+		}
+		switch strings.ToLower(key) {
+		case "type":
+			h.Type = value
+		case "model":
+			h.Model = value
+		case "mac":
+			h.MAC = value
+		case "hostname":
+			h.Hostname = value
+		}
+	}
+	return nil
+}
+
+func (h hardwareFields) apply(identity *device.Identity) {
+	if model := strings.TrimSpace(h.Model); model != "" {
+		identity.Model = model
+	}
+	if kind := strings.TrimSpace(h.Type); kind != "" {
+		identity.Model = kind
+		if model, ok := strings.CutPrefix(kind, "Antminer "); ok && strings.TrimSpace(model) != "" {
+			identity.Make, identity.Model = "Bitmain", strings.TrimSpace(model)
+		}
+	}
+	if mac := strings.TrimSpace(h.MAC); mac != "" {
+		identity.MAC = mac
+	}
+	if hostname := strings.TrimSpace(h.Hostname); hostname != "" {
+		identity.Hostname = hostname
+	}
 }
 
 // Summary returns the miner-wide counters and average hashrate. Missing fields
