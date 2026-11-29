@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mohrezfadaei/goasic/data"
+	"github.com/mohrezfadaei/goasic/internal/contextutil"
 	"github.com/mohrezfadaei/goasic/miner"
 )
 
@@ -51,11 +52,11 @@ func Watch(ctx context.Context, backend miner.Miner, options Options, emit func(
 		options.Interval = DefaultInterval
 	}
 	for delivered := 0; ; delivered++ {
-		if err := ctx.Err(); err != nil {
+		if err := contextutil.Err(ctx); err != nil {
 			return fmt.Errorf("monitor: watch: %w", err)
 		}
 		summary, queryErr := backend.Summary(ctx)
-		if err := ctx.Err(); err != nil {
+		if err := contextutil.Err(ctx); err != nil {
 			return fmt.Errorf("monitor: watch: %w", err)
 		}
 		sample := Sample{Address: backend.Address(), ObservedAt: time.Now().UTC(), Err: queryErr}
@@ -64,6 +65,9 @@ func Watch(ctx context.Context, backend miner.Miner, options Options, emit func(
 		}
 		if err := emit(sample); err != nil {
 			return fmt.Errorf("monitor: emit sample: %w", err)
+		}
+		if err := contextutil.Err(ctx); err != nil {
+			return fmt.Errorf("monitor: watch: %w", err)
 		}
 		if options.Count > 0 && delivered == options.Count-1 {
 			return nil

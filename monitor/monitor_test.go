@@ -169,6 +169,19 @@ func TestWatchEmitterFailure(t *testing.T) {
 	}
 }
 
+func TestWatchCancellationDuringFinalSample(t *testing.T) {
+	backend := &testBackend{query: func(context.Context) (data.Summary, error) { return data.Summary{}, nil }}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := monitor.Watch(ctx, backend, monitor.Options{Count: 1}, func(monitor.Sample) error {
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("watch error = %v, want cancellation", err)
+	}
+}
+
 func TestWatchValidationAndPreCancellation(t *testing.T) {
 	backend := &testBackend{query: func(context.Context) (data.Summary, error) {
 		t.Error("invalid or cancelled watch queried backend")
