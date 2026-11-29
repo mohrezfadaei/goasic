@@ -104,6 +104,57 @@ func TestWatchDeadlineDuringInterval(t *testing.T) {
 	}
 }
 
+type blockedWatchWriter struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (w blockedWatchWriter) Write(p []byte) (int, error) {
+	close(w.started)
+	<-w.release
+	return len(p), nil
+}
+
+func TestWatchStopsWhileOutputIsBlocked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"deadline", []string{"-deadline", "500ms"}, 1},
+		{"cancellation", nil, 130},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			address, _ := testMiner(t, map[string]string{"summary": testSummary})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			writer := blockedWatchWriter{make(chan struct{}), make(chan struct{})}
+			defer close(writer.release)
+			var stderr bytes.Buffer
+			args := append([]string{"watch", "-count", "1"}, tc.args...)
+			args = append(args, address)
+			done := make(chan int, 1)
+			go func() { done <- run(ctx, args, writer, &stderr) }()
+			select {
+			case <-writer.started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("watch did not start writing")
+			}
+			if tc.code == 130 {
+				cancel()
+			}
+			select {
+			case code := <-done:
+				if code != tc.code {
+					t.Fatalf("code = %d, want %d, stderr = %s", code, tc.code, &stderr)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("watch waited for a blocked write")
+			}
+		})
+	}
+}
+
 func TestWatchUsageAndOutputFailure(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(context.Background(), []string{"watch", "-help"}, &stdout, &stderr); code != 0 || !strings.Contains(stderr.String(), "interval") {

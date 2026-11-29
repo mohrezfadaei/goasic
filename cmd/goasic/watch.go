@@ -49,7 +49,16 @@ func runWatch(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			hadErrors = true
 			record.Error = sample.Err.Error()
 		}
-		return encoder.Encode(record)
+		// A downstream reader can stop draining stdout while keeping it open.
+		// Let the command exit on cancellation without waiting for that write.
+		written := make(chan error, 1)
+		go func() { written <- encoder.Encode(record) }()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-written:
+			return err
+		}
 	})
 	if err != nil {
 		return reportError(stderr, err)
