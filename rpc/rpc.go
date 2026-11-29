@@ -12,6 +12,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/mohrezfadaei/goasic/internal/contextutil"
 )
 
 const (
@@ -183,10 +185,8 @@ func (c *Client) Do(ctx context.Context, request Request) (Response, error) {
 }
 
 func requestError(ctx context.Context, operation string, err error) error {
-	if ctx.Err() != nil {
-		err = ctx.Err()
-	} else if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		err = context.DeadlineExceeded
+	if ctxErr := contextutil.Err(ctx); ctxErr != nil {
+		err = ctxErr
 	}
 	return fmt.Errorf("rpc: %s: %w", operation, err)
 }

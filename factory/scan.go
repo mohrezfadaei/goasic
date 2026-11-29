@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mohrezfadaei/goasic/internal/contextutil"
 	"github.com/mohrezfadaei/goasic/miner"
 	"github.com/mohrezfadaei/goasic/rpc"
 )
@@ -120,7 +121,7 @@ func (s Scanner) settings() (Scanner, error) {
 }
 
 func (s Scanner) scan(ctx context.Context, addresses []string) ([]ScanResult, error) {
-	if err := ctx.Err(); err != nil {
+	if err := contextutil.Err(ctx); err != nil {
 		return nil, fmt.Errorf("factory: scan: %w", err)
 	}
 	results := make([]ScanResult, len(addresses))
@@ -129,7 +130,7 @@ func (s Scanner) scan(ctx context.Context, addresses []string) ([]ScanResult, er
 	for range min(s.Concurrency, len(addresses)) {
 		workers.Go(func() {
 			for index := range jobs {
-				if ctx.Err() != nil {
+				if contextutil.Err(ctx) != nil {
 					return
 				}
 				backend, err := detect(ctx, addresses[index], s.Timeout)
@@ -140,7 +141,7 @@ func (s Scanner) scan(ctx context.Context, addresses []string) ([]ScanResult, er
 
 schedule:
 	for index := range addresses {
-		if ctx.Err() != nil {
+		if contextutil.Err(ctx) != nil {
 			break
 		}
 		select {
@@ -159,7 +160,7 @@ schedule:
 			completed = append(completed, result)
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := contextutil.Err(ctx); err != nil {
 		return completed, fmt.Errorf("factory: scan: %w", err)
 	}
 	return completed, nil

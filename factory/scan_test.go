@@ -227,6 +227,23 @@ func TestScanCancellationPreservesPartialResults(t *testing.T) {
 	}
 }
 
+type deadlineContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (ctx deadlineContext) Deadline() (time.Time, bool) { return ctx.deadline, true }
+
+func TestScanReportsDeadlineBeforeContextTimer(t *testing.T) {
+	address := versionServer(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) })
+	// Model the socket reaching the deadline before the context timer fires.
+	ctx := deadlineContext{Context: context.Background(), deadline: time.Now().Add(150 * time.Millisecond)}
+	results, err := (Scanner{}).Scan(ctx, []string{address})
+	if len(results) != 1 || !errors.Is(results[0].Err, context.DeadlineExceeded) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("scan results = %+v, error = %v, want a timed-out probe and scan", results, err)
+	}
+}
+
 func TestScanInvalidInputDoesNotProbe(t *testing.T) {
 	var calls atomic.Int32
 	address := versionServer(t, func(conn net.Conn) {
