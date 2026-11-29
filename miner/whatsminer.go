@@ -3,6 +3,7 @@ package miner
 import (
 	"context"
 	"math"
+	"math/bits"
 	"strings"
 
 	"github.com/mohrezfadaei/goasic/data"
@@ -72,6 +73,8 @@ func (m *Whatsminer) Summary(ctx context.Context) (data.Summary, error) {
 	}
 	seen := make(map[uint32]bool, len(boards))
 	var result data.Summary
+	counterTotals := [...]**uint64{&result.AcceptedShares, &result.RejectedShares, &result.HardwareErrors}
+	var counterOverflow [len(counterTotals)]bool
 	for index, board := range boards {
 		if board.ID == nil || seen[*board.ID] {
 			return data.Summary{}, invalid("DEVS contains missing or duplicate board IDs")
@@ -100,28 +103,26 @@ func (m *Whatsminer) Summary(ctx context.Context) (data.Summary, error) {
 			result.AverageHashrateHPS = nil
 		} else {
 			total := *result.AverageHashrateHPS + *hashrate
-			if math.IsInf(total, 0) {
-				return data.Summary{}, invalid("DEVS total hashrate overflows")
-			}
 			result.AverageHashrateHPS = &total
 		}
-		for _, counter := range []struct {
-			total **uint64
-			value *uint64
-		}{
-			{&result.AcceptedShares, board.Accepted},
-			{&result.RejectedShares, board.Rejected},
-			{&result.HardwareErrors, board.HardwareErrors},
-		} {
-			if *counter.total == nil || counter.value == nil {
-				*counter.total = nil
+		for i, value := range [...]*uint64{board.Accepted, board.Rejected, board.HardwareErrors} {
+			counter := counterTotals[i]
+			if *counter == nil || value == nil {
+				*counter = nil
 				continue
 			}
-			if *counter.value > ^uint64(0)-**counter.total {
-				return data.Summary{}, invalid("DEVS total share or hardware error counter overflows")
-			}
-			total := **counter.total + *counter.value
-			*counter.total = &total
+			total, carry := bits.Add64(**counter, *value, 0)
+			counterOverflow[i] = counterOverflow[i] || carry != 0
+			*counter = &total
+		}
+	}
+	// An omitted board metric makes the aggregate unknown regardless of board order.
+	if result.AverageHashrateHPS != nil && math.IsInf(*result.AverageHashrateHPS, 0) {
+		return data.Summary{}, invalid("DEVS total hashrate overflows")
+	}
+	for i, total := range counterTotals {
+		if *total != nil && counterOverflow[i] {
+			return data.Summary{}, invalid("DEVS total share or hardware error counter overflows")
 		}
 	}
 	return result, nil

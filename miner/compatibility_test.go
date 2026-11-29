@@ -3,6 +3,7 @@ package miner_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,20 @@ func TestWhatsminerCounterPrecision(t *testing.T) {
 	summary, err := miner.NewWhatsminer(rpc.Client{Address: address}).Summary(context.Background())
 	if err != nil || summary.AcceptedShares == nil || *summary.AcceptedShares != 18014398509481986 {
 		t.Fatalf("counter precision lost: %+v, %v", summary, err)
+	}
+}
+
+func TestWhatsminerPartialTotalsIgnoreBoardOrder(t *testing.T) {
+	first := `{"ASC":0,"Accepted":18446744073709551615,"MHS av":9e301}`
+	second := `{"ASC":1,"Accepted":1,"MHS av":9e301}`
+	partial := `{"ASC":2,"Rejected":0}`
+	for _, boards := range [][]string{{first, second, partial}, {first, partial, second}, {partial, first, second}} {
+		payload := `{"STATUS":[{"STATUS":"S"}],"DEVS":[` + strings.Join(boards, ",") + `]}`
+		address, _ := fakeMiner(t, map[string]string{"devs": payload})
+		summary, err := miner.NewWhatsminer(rpc.Client{Address: address}).Summary(t.Context())
+		if err != nil || summary.AcceptedShares != nil || summary.AverageHashrateHPS != nil {
+			t.Errorf("reply %s: summary = %+v, error = %v, want unknown aggregates", payload, summary, err)
+		}
 	}
 }
 
