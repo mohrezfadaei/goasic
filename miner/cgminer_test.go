@@ -210,6 +210,21 @@ func TestMonitoringStatuses(t *testing.T) {
 	}
 }
 
+func TestMalformedRPCReplies(t *testing.T) {
+	for _, payload := range []string{
+		`{"STATUS":`,
+		`null`,
+		`{"STATUS":[{"STATUS":"S","Code":"bad"}],"SUMMARY":[{"Accepted":1}]}`,
+		`{"STATUS":"S","Code":"bad","SUMMARY":[{"Accepted":1}]}`,
+	} {
+		address, _ := fakeMiner(t, map[string]string{"summary": payload})
+		backend := miner.NewCGMiner(rpc.Client{Address: address})
+		if err := query(backend, t.Context(), "summary"); !errors.Is(err, miner.ErrInvalidResponse) || !errors.Is(err, rpc.ErrInvalidResponse) {
+			t.Errorf("reply %s: error = %v, want both malformed reply sentinels", payload, err)
+		}
+	}
+}
+
 func TestPoolsEmpty(t *testing.T) {
 	address, _ := fakeMiner(t, map[string]string{
 		"pools": `{"STATUS":[{"STATUS":"S"}],"POOLS":[]}`,

@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -126,6 +127,9 @@ func (m *CGMiner) Pools(ctx context.Context) ([]data.Pool, error) {
 
 func (m *CGMiner) query(ctx context.Context, command, section string, target any) error {
 	response, err := m.client.Do(ctx, rpc.Request{Command: command})
+	if errors.Is(err, rpc.ErrInvalidResponse) {
+		return fmt.Errorf("%w: %s: %w", ErrInvalidResponse, command, err)
+	}
 	if err != nil {
 		return fmt.Errorf("miner: %s: %w", command, err)
 	}

@@ -28,6 +28,9 @@ const (
 // ErrResponseTooLarge indicates that a response exceeded the configured limit.
 var ErrResponseTooLarge = errors.New("rpc: response too large")
 
+// ErrInvalidResponse indicates that a received reply could not be decoded.
+var ErrInvalidResponse = errors.New("rpc: invalid response")
+
 // Request is a CGMiner JSON command. Parameter is omitted when empty.
 type Request struct {
 	Command   string `json:"command"`
@@ -167,14 +170,14 @@ func (c *Client) Do(ctx context.Context, request Request) (Response, error) {
 	}
 	var response Response
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return nil, fmt.Errorf("rpc: decode response: %w", err)
+		return nil, fmt.Errorf("%w: decode response: %w", ErrInvalidResponse, err)
 	}
 	if response == nil {
-		return nil, errors.New("rpc: expected a JSON response object")
+		return nil, fmt.Errorf("%w: expected a JSON response object", ErrInvalidResponse)
 	}
 	statuses, err := response.Statuses()
 	if err != nil {
-		return response, err
+		return response, fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
 	for _, status := range statuses {
 		if status.Status == "E" || status.Status == "F" {
